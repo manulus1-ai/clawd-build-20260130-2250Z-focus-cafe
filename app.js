@@ -410,22 +410,25 @@ function renderDrinkGrid(){
   grid.innerHTML = '';
 
   for(const d of DRINKS){
-    const el = document.createElement('div');
-    el.className = 'drink' + (d.id === state.selectedDrinkId ? ' selected' : '');
+    const selected = d.id === state.selectedDrinkId;
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = 'drink' + (selected ? ' selected' : '');
     el.setAttribute('role','listitem');
-    el.tabIndex = 0;
+    el.setAttribute('aria-pressed', selected ? 'true' : 'false');
     el.innerHTML = `
-      <div>
+      <div class="drinkMain">
         <div class="name">${d.name}</div>
-        <div class="meta">${d.focusMin} min focus • ${d.breakMin} min break • +${d.beansPerFocus} beans</div>
         <div class="meta">${d.note}</div>
+        <div class="chips" aria-label="Drink recipe">
+          <span class="chip">${d.focusMin} min focus</span>
+          <span class="chip">${d.breakMin} min break</span>
+          <span class="chip good">+${d.beansPerFocus} beans</span>
+        </div>
       </div>
       <div class="emoji" aria-hidden="true">${d.emoji}</div>
     `;
     el.addEventListener('click', () => setSelectedDrink(d.id));
-    el.addEventListener('keydown', (ev) => {
-      if(ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); setSelectedDrink(d.id); }
-    });
     grid.appendChild(el);
   }
 }
@@ -584,6 +587,11 @@ function resetAll(){
   render();
 }
 
+function closeMenuIfOpen(){
+  const menu = document.querySelector('.menu');
+  if(menu && menu.open) menu.open = false;
+}
+
 function bindUI(){
   $('btnStart').addEventListener('click', () => startPhase('focus'));
   $('btnPause').addEventListener('click', () => {
@@ -605,9 +613,10 @@ function bindUI(){
   });
 
   $('btnShare').addEventListener('click', sharePermalink);
-  $('btnExport').addEventListener('click', openExportDialog);
-  $('btnImport').addEventListener('click', openImportDialog);
+  $('btnExport').addEventListener('click', () => { closeMenuIfOpen(); openExportDialog(); });
+  $('btnImport').addEventListener('click', () => { closeMenuIfOpen(); openImportDialog(); });
   $('btnReset').addEventListener('click', () => {
+    closeMenuIfOpen();
     if(confirm('Reset Focus Café? This clears local data.')) resetAll();
   });
 

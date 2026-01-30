@@ -12,22 +12,30 @@
     <div class="brand">
       <div class="logo" aria-hidden="true">☕</div>
       <div>
-        <div class="title">Focus Café</div>
-        <div class="subtitle">Brew focus sessions. Collect beans. Share your café.</div>
+        <h1 class="title">Focus Café</h1>
+        <div class="subtitle">Brew focus sessions, earn beans, keep a streak.</div>
       </div>
     </div>
-    <div class="top-actions">
+
+    <div class="top-actions" aria-label="App actions">
       <button id="btnShare" class="btn secondary" title="Copy a permalink with your current state">Share</button>
-      <button id="btnExport" class="btn secondary">Export JSON</button>
-      <button id="btnImport" class="btn secondary">Import JSON</button>
-      <button id="btnReset" class="btn danger" title="Reset local state">Reset</button>
+
+      <details class="menu">
+        <summary class="btn secondary" aria-label="Open menu">Menu</summary>
+        <div class="menuPanel" role="menu">
+          <button id="btnExport" class="menuItem" role="menuitem">Export JSON</button>
+          <button id="btnImport" class="menuItem" role="menuitem">Import JSON</button>
+          <div class="menuSep" role="separator"></div>
+          <button id="btnReset" class="menuItem danger" role="menuitem" title="Reset local state">Reset data…</button>
+        </div>
+      </details>
     </div>
   </header>
 
   <main class="layout">
     <section class="panel">
-      <h2>Your drinks</h2>
-      <p class="hint">Pick a drink to set a focus + break recipe. Each completed focus earns beans.</p>
+      <h2>Drink presets</h2>
+      <p class="hint">Choose a recipe for focus + break. Each completed focus earns beans.</p>
 
       <div class="drinks" id="drinkGrid" role="list"></div>
 
@@ -35,12 +43,12 @@
         <div class="card stat">
           <div class="statLabel">Beans</div>
           <div id="beans" class="statValue">0</div>
-          <div class="statHint">Use beans to unlock badges (purely cosmetic).</div>
+          <div class="statHint">Earn beans from focus sessions. Badges are cosmetic.</div>
         </div>
         <div class="card stat">
           <div class="statLabel">Streak</div>
           <div id="streak" class="statValue">0</div>
-          <div class="statHint">Days with ≥1 focus brewed.</div>
+          <div class="statHint">Days with at least one focus brewed.</div>
         </div>
       </div>
 
@@ -50,9 +58,9 @@
       </div>
     </section>
 
-    <section class="panel">
+    <section class="panel brewPanel">
       <h2>Now brewing</h2>
-      <div class="card timerCard">
+      <div class="card timerCard" aria-live="polite">
         <div class="timerTop">
           <div>
             <div id="phaseLabel" class="phase">Ready</div>
@@ -62,10 +70,12 @@
             <label class="toggle">
               <input id="toggleWake" type="checkbox" />
               <span>Keep screen on</span>
+              <span class="toggleHint">(wake lock)</span>
             </label>
             <label class="toggle">
               <input id="toggleSound" type="checkbox" />
               <span>Ambient sound</span>
+              <span class="toggleHint">(pink noise)</span>
             </label>
           </div>
         </div>
@@ -104,14 +114,14 @@
         </div>
       </div>
 
-      <div class="card">
-        <h3>Tips</h3>
+      <details class="card tipsCard">
+        <summary class="tipsSummary">Tips & data</summary>
         <ul class="tips">
-          <li>On mobile, enable <b>Keep screen on</b> so your timer stays visible while cooking/cleaning/reading.</li>
-          <li><b>Share</b> copies a permalink that encodes your current café state (beans, streak, badges, selected drink).</li>
-          <li><b>Export/Import</b> uses JSON (good for backups or moving devices).</li>
+          <li>On mobile, turn on <b>Keep screen on</b> so the timer stays visible.</li>
+          <li><b>Share</b> copies a permalink that includes your café state (beans, streak, badges, selected drink).</li>
+          <li><b>Export/Import</b> uses JSON (handy for backups or moving devices).</li>
         </ul>
-      </div>
+      </details>
     </section>
   </main>
 
