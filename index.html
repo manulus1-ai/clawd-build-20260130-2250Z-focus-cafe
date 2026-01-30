@@ -2,157 +2,155 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#0b0f1a" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
   <title>Focus Café</title>
-  <link rel="stylesheet" href="styles.css" />
+  <meta name="description" content="A cozy focus timer with drink recipes, streaks, and ambient cafe sound — local-first." />
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <header class="topbar">
+  <header class="top">
     <div class="brand">
       <div class="logo" aria-hidden="true">☕</div>
       <div>
-        <h1 class="title">Focus Café</h1>
-        <div class="subtitle">Brew focus sessions, earn beans, keep a streak.</div>
+        <h1>Focus Café</h1>
+        <p class="sub">Pick a drink recipe → focus → break. Earn beans. Keep a streak.</p>
       </div>
     </div>
 
-    <div class="top-actions" aria-label="App actions">
-      <button id="btnShare" class="btn secondary" title="Copy a permalink with your current state">Share</button>
-
-      <details class="menu">
-        <summary class="btn secondary" aria-label="Open menu">Menu</summary>
-        <div class="menuPanel" role="menu">
-          <button id="btnExport" class="menuItem" role="menuitem">Export JSON</button>
-          <button id="btnImport" class="menuItem" role="menuitem">Import JSON</button>
-          <div class="menuSep" role="separator"></div>
-          <button id="btnReset" class="menuItem danger" role="menuitem" title="Reset local state">Reset data…</button>
-        </div>
-      </details>
+    <div class="top-actions">
+      <button class="btn ghost" id="btnShare" type="button">Share</button>
+      <button class="btn ghost" id="btnExport" type="button">Export</button>
+      <button class="btn ghost" id="btnImport" type="button">Import</button>
+      <button class="btn danger" id="btnReset" type="button">Reset</button>
     </div>
   </header>
 
-  <main class="layout">
+  <main class="wrap">
     <section class="panel">
-      <h2>Drink presets</h2>
-      <p class="hint">Choose a recipe for focus + break. Each completed focus earns beans.</p>
-
-      <div class="drinks" id="drinkGrid" role="list"></div>
-
-      <div class="split">
-        <div class="card stat">
-          <div class="statLabel">Beans</div>
-          <div id="beans" class="statValue">0</div>
-          <div class="statHint">Earn beans from focus sessions. Badges are cosmetic.</div>
-        </div>
-        <div class="card stat">
-          <div class="statLabel">Streak</div>
-          <div id="streak" class="statValue">0</div>
-          <div class="statHint">Days with at least one focus brewed.</div>
-        </div>
-      </div>
-
-      <div class="card">
-        <h3>Badges</h3>
-        <div id="badges" class="badges"></div>
-      </div>
+      <h2>Recipe bar</h2>
+      <div class="recipes" id="recipes" aria-label="Drink recipes"></div>
+      <div class="mini">Tip: everything is stored locally. Sharing uses the URL hash (no server).</div>
     </section>
 
-    <section class="panel brewPanel">
-      <h2>Now brewing</h2>
-      <div class="card timerCard" aria-live="polite">
-        <div class="timerTop">
+    <section class="grid">
+      <section class="panel timer" aria-label="Timer">
+        <div class="timer-top">
           <div>
-            <div id="phaseLabel" class="phase">Ready</div>
-            <div id="drinkLabel" class="drinkName">—</div>
+            <div class="k">Now brewing</div>
+            <div class="v" id="nowTitle">—</div>
+            <div class="mini" id="nowMeta">—</div>
           </div>
-          <div class="toggles">
-            <label class="toggle">
-              <input id="toggleWake" type="checkbox" />
-              <span>Keep screen on</span>
-              <span class="toggleHint">(wake lock)</span>
-            </label>
-            <label class="toggle">
-              <input id="toggleSound" type="checkbox" />
-              <span>Ambient sound</span>
-              <span class="toggleHint">(pink noise)</span>
-            </label>
+          <div class="pill" id="phasePill">idle</div>
+        </div>
+
+        <div class="ring" aria-hidden="true">
+          <svg viewBox="0 0 100 100">
+            <circle class="bg" cx="50" cy="50" r="44" />
+            <circle class="fg" id="ringFg" cx="50" cy="50" r="44" />
+          </svg>
+          <div class="ringText">
+            <div class="time" id="timeText">00:00</div>
+            <div class="mini" id="timeSub">ready</div>
           </div>
         </div>
 
-        <div class="timer">
-          <div id="timeLeft" class="time">00:00</div>
-          <div id="progress" class="progress" aria-hidden="true">
-            <div id="progressBar" class="bar"></div>
-          </div>
-          <div id="microcopy" class="microcopy">Pick a drink, then press Start.</div>
+        <div class="row">
+          <button class="btn primary" id="btnStart" type="button">Start</button>
+          <button class="btn" id="btnPause" type="button" disabled>Pause</button>
+          <button class="btn" id="btnSkip" type="button" disabled>Skip</button>
+          <button class="btn ghost" id="btnStop" type="button" disabled>Stop</button>
         </div>
 
-        <div class="timerActions">
-          <button id="btnStart" class="btn primary">Start</button>
-          <button id="btnPause" class="btn secondary" disabled>Pause</button>
-          <button id="btnSkip" class="btn secondary" disabled>Skip</button>
-          <button id="btnStop" class="btn danger" disabled>Stop</button>
+        <div class="toggles">
+          <label class="toggle">
+            <input id="tglWake" type="checkbox" />
+            <span>Keep screen awake</span>
+          </label>
+          <label class="toggle">
+            <input id="tglSound" type="checkbox" />
+            <span>Ambient café sound</span>
+          </label>
+          <label class="toggle">
+            <input id="tglChime" type="checkbox" checked />
+            <span>Chime on phase change</span>
+          </label>
+          <label class="toggle">
+            <input id="tglVibe" type="checkbox" checked />
+            <span>Haptic (if supported)</span>
+          </label>
         </div>
-      </div>
+      </section>
 
-      <div class="card">
-        <h3>Today</h3>
-        <div class="todayRow">
-          <div>
-            <div class="statLabel">Focus brewed</div>
-            <div id="todayFocus" class="statValue small">0</div>
+      <section class="panel stats" aria-label="Progress">
+        <h2 style="margin-top:0">Progress</h2>
+        <div class="statsGrid">
+          <div class="stat">
+            <div class="k">Beans</div>
+            <div class="n" id="beans">0</div>
           </div>
-          <div>
-            <div class="statLabel">Minutes focused</div>
-            <div id="todayMinutes" class="statValue small">0</div>
+          <div class="stat">
+            <div class="k">Streak</div>
+            <div class="n" id="streak">0</div>
           </div>
-          <div>
-            <div class="statLabel">Last brew</div>
-            <div id="lastBrew" class="statValue small">—</div>
+          <div class="stat">
+            <div class="k">Today focus</div>
+            <div class="n" id="today">0</div>
           </div>
         </div>
-      </div>
 
-      <details class="card tipsCard">
-        <summary class="tipsSummary">Tips & data</summary>
-        <ul class="tips">
-          <li>On mobile, turn on <b>Keep screen on</b> so the timer stays visible.</li>
-          <li><b>Share</b> copies a permalink that includes your café state (beans, streak, badges, selected drink).</li>
-          <li><b>Export/Import</b> uses JSON (handy for backups or moving devices).</li>
-        </ul>
-      </details>
+        <div class="divider"></div>
+
+        <h3>Badges</h3>
+        <div class="badges" id="badges"></div>
+
+        <details class="help">
+          <summary>What counts as “today”?</summary>
+          <div class="mini">We use your device’s local date. Completing a focus phase increments today’s counter and can extend your streak.</div>
+        </details>
+      </section>
     </section>
   </main>
 
-  <dialog id="importDialog">
-    <form method="dialog" class="dialog">
-      <h3>Import state (JSON)</h3>
-      <p class="hint">Paste JSON exported from Focus Café. This replaces your current local state.</p>
-      <textarea id="importText" rows="10" spellcheck="false"></textarea>
-      <div class="dialogActions">
-        <button value="cancel" class="btn secondary">Cancel</button>
-        <button id="btnImportApply" value="apply" class="btn primary">Import</button>
+  <dialog id="dlgShare" class="dlg">
+    <form method="dialog">
+      <h3>Share</h3>
+      <p class="mini">This link contains your state in the URL hash. It never goes to a server.</p>
+      <textarea id="shareUrl" readonly></textarea>
+      <div class="row">
+        <button class="btn primary" id="btnCopyShare" type="button">Copy link</button>
+        <button class="btn" value="close">Close</button>
       </div>
     </form>
   </dialog>
 
-  <dialog id="exportDialog">
-    <form method="dialog" class="dialog">
-      <h3>Export state (JSON)</h3>
-      <p class="hint">Copy this JSON. You can re-import it later.</p>
-      <textarea id="exportText" rows="10" spellcheck="false" readonly></textarea>
-      <div class="dialogActions">
-        <button id="btnCopyExport" value="copy" class="btn secondary" type="button">Copy</button>
-        <button value="ok" class="btn primary">Done</button>
+  <dialog id="dlgExport" class="dlg">
+    <form method="dialog">
+      <h3>Export</h3>
+      <p class="mini">Backup your full state as JSON.</p>
+      <textarea id="exportJson" readonly></textarea>
+      <div class="row">
+        <button class="btn primary" id="btnCopyExport" type="button">Copy JSON</button>
+        <button class="btn" id="btnDownloadExport" type="button">Download</button>
+        <button class="btn" value="close">Close</button>
       </div>
     </form>
   </dialog>
 
-  <footer class="footer">
-    <div>Built as a tiny, offline-first-ish single-page app. No accounts. Your data stays in your browser.</div>
-  </footer>
+  <dialog id="dlgImport" class="dlg">
+    <form method="dialog">
+      <h3>Import</h3>
+      <p class="mini">Paste a Focus Café JSON export (replaces your current state).</p>
+      <textarea id="importJson" placeholder="{ ... }"></textarea>
+      <div class="row">
+        <button class="btn primary" id="btnDoImport" type="button">Import</button>
+        <button class="btn" value="close">Cancel</button>
+      </div>
+    </form>
+  </dialog>
 
-  <script src="app.js"></script>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
 </body>
 </html>

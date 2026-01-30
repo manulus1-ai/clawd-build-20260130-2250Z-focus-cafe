@@ -1,678 +1,648 @@
-/* Focus Café
-   Single-file stateful app with:
-   - Focus/break timer
-   - Wake Lock toggle
-   - Ambient sound via Web Audio
-   - LocalStorage persistence
-   - Permalink share via URL hash (base64url JSON)
-   - Export/Import JSON
-*/
+const el = (id) => document.getElementById(id);
 
-const DRINKS = [
-  { id: 'espresso', emoji: '☕', name: 'Espresso', focusMin: 25, breakMin: 5, beansPerFocus: 3, note: 'Classic pomodoro. Quick and punchy.' },
-  { id: 'tea', emoji: '🍵', name: 'Green Tea', focusMin: 15, breakMin: 3, beansPerFocus: 2, note: 'Short sprints for small chores.' },
-  { id: 'smoothie', emoji: '🥤', name: 'Smoothie', focusMin: 45, breakMin: 10, beansPerFocus: 6, note: 'Deep work (or deep cleaning).'},
-  { id: 'coldbrew', emoji: '🧊', name: 'Cold Brew', focusMin: 60, breakMin: 12, beansPerFocus: 8, note: 'Long read / study block.' }
+const ui = {
+  recipes: el('recipes'),
+  nowTitle: el('nowTitle'),
+  nowMeta: el('nowMeta'),
+  phasePill: el('phasePill'),
+  ringFg: el('ringFg'),
+  timeText: el('timeText'),
+  timeSub: el('timeSub'),
+
+  btnStart: el('btnStart'),
+  btnPause: el('btnPause'),
+  btnSkip: el('btnSkip'),
+  btnStop: el('btnStop'),
+
+  tglWake: el('tglWake'),
+  tglSound: el('tglSound'),
+  tglChime: el('tglChime'),
+  tglVibe: el('tglVibe'),
+
+  beans: el('beans'),
+  streak: el('streak'),
+  today: el('today'),
+  badges: el('badges'),
+
+  btnShare: el('btnShare'),
+  btnExport: el('btnExport'),
+  btnImport: el('btnImport'),
+  btnReset: el('btnReset'),
+
+  dlgShare: el('dlgShare'),
+  shareUrl: el('shareUrl'),
+  btnCopyShare: el('btnCopyShare'),
+
+  dlgExport: el('dlgExport'),
+  exportJson: el('exportJson'),
+  btnCopyExport: el('btnCopyExport'),
+  btnDownloadExport: el('btnDownloadExport'),
+
+  dlgImport: el('dlgImport'),
+  importJson: el('importJson'),
+  btnDoImport: el('btnDoImport'),
+
+  toast: el('toast'),
+};
+
+const STORAGE_KEY = 'focus_cafe_v2';
+
+const RECIPES = [
+  { id:'espresso', name:'Espresso Shot', focusMin: 15, breakMin: 3, beans: 2 },
+  { id:'latte', name:'Latte', focusMin: 25, breakMin: 5, beans: 4 },
+  { id:'cappuccino', name:'Cappuccino', focusMin: 45, breakMin: 10, beans: 7 },
+  { id:'coldbrew', name:'Cold Brew', focusMin: 60, breakMin: 12, beans: 9 },
 ];
 
 const BADGES = [
-  { id: 'firstSip', name: 'First Sip', costBeans: 0, rule: s => s.stats.totalFocusCompleted >= 1 },
-  { id: 'barista', name: 'Barista', costBeans: 0, rule: s => s.stats.totalFocusCompleted >= 5 },
-  { id: 'regular', name: 'Regular', costBeans: 0, rule: s => s.stats.streakDays >= 3 },
-  { id: 'nightOwl', name: 'Night Owl', costBeans: 0, rule: s => (s.stats.lastBrewAt ? (new Date(s.stats.lastBrewAt)).getHours() >= 21 : false) },
-  { id: 'earlyBird', name: 'Early Bird', costBeans: 0, rule: s => (s.stats.lastBrewAt ? (new Date(s.stats.lastBrewAt)).getHours() <= 8 : false) },
-  { id: 'beanHoarder', name: 'Bean Hoarder', costBeans: 0, rule: s => s.beans >= 30 }
+  { id:'first_sip', label:'First Sip', rule: (s)=> s.totalFocusCompleted >= 1 },
+  { id:'triple_shot', label:'Triple Shot', rule: (s)=> s.totalFocusCompleted >= 3 },
+  { id:'beans_25', label:'Bean Collector', rule: (s)=> s.beans >= 25 },
+  { id:'streak_3', label:'Streak x3', rule: (s)=> s.streak >= 3 },
+  { id:'streak_7', label:'Streak x7', rule: (s)=> s.streak >= 7 },
 ];
 
-const STORAGE_KEY = 'focusCafe:v1';
+let wakeLock = null;
+let audio = null;
 
-/** @type {ReturnType<typeof defaultState>} */
-let state = null;
+/**
+ * State model (kept local-first)
+ * - timer: current phase, remaining ms, running flag, lastTick
+ * - progress: beans, streak, totals, today counts
+ * - prefs: wake lock, sound, chime, vibe
+ */
+let state = {
+  v: 2,
+  recipeId: 'latte',
 
-let intervalId = null;
-let wakeLockSentinel = null;
+  // timer
+  phase: 'idle', // idle | focus | break
+  running: false,
+  remainingMs: 0,
+  lastTick: 0,
+  focusTargetMs: 0,
+  breakTargetMs: 0,
 
-// Ambient sound
-let audioCtx = null;
-let noiseNode = null;
-let noiseGain = null;
+  // progress
+  beans: 0,
+  streak: 0,
+  lastDayKey: null, // YYYY-MM-DD
+  todayFocusCompleted: 0,
+  totalFocusCompleted: 0,
 
-function defaultState(){
-  return {
-    v: 1,
-    selectedDrinkId: 'espresso',
-    phase: 'idle', // idle | focus | break
-    timer: {
-      running: false,
-      startedAt: null,
-      durationMs: 0,
-      remainingMs: 0
-    },
-    beans: 0,
-    badges: {},
-    stats: {
-      streakDays: 0,
-      lastStreakDate: null, // YYYY-MM-DD
-      todayDate: todayKey(),
-      todayFocusCount: 0,
-      todayFocusedMinutes: 0,
-      lastBrewAt: null,
-      totalFocusCompleted: 0
-    },
-    prefs: {
-      wakeLockWanted: false,
-      ambientWanted: false
-    }
-  };
-}
+  // prefs
+  prefWake: false,
+  prefSound: false,
+  prefChime: true,
+  prefVibe: true,
+};
 
-function todayKey(d=new Date()){
-  // Local calendar day key
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth()+1).padStart(2,'0');
+function dayKey(d = new Date()){
+  const y = d.getFullYear();
+  const m = String(d.getMonth()+1).padStart(2,'0');
   const dd = String(d.getDate()).padStart(2,'0');
-  return `${yyyy}-${mm}-${dd}`;
+  return `${y}-${m}-${dd}`;
 }
 
-function clamp(n, a, b){ return Math.max(a, Math.min(b, n)); }
-
-function msToClock(ms){
-  ms = Math.max(0, ms);
-  const total = Math.ceil(ms/1000);
-  const m = Math.floor(total/60);
-  const s = total % 60;
-  return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+function toast(msg){
+  ui.toast.textContent = msg;
+  ui.toast.classList.add('on');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(()=>ui.toast.classList.remove('on'), 2200);
 }
 
-function base64urlEncode(str){
+function clamp(n, a, b){ return Math.min(b, Math.max(a, n)); }
+
+function fmtTime(ms){
+  ms = Math.max(0, ms|0);
+  const s = Math.ceil(ms/1000);
+  const mm = Math.floor(s/60);
+  const ss = s%60;
+  return `${String(mm).padStart(2,'0')}:${String(ss).padStart(2,'0')}`;
+}
+
+function base64UrlEncode(str){
   const b64 = btoa(unescape(encodeURIComponent(str)));
-  return b64.replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+  return b64.replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 }
-
-function base64urlDecode(b64url){
-  let b64 = b64url.replaceAll('-','+').replaceAll('_','/');
+function base64UrlDecode(b64url){
+  let b64 = b64url.replace(/-/g,'+').replace(/_/g,'/');
   while (b64.length % 4) b64 += '=';
-  const str = decodeURIComponent(escape(atob(b64)));
-  return str;
+  return decodeURIComponent(escape(atob(b64)));
 }
 
 function saveLocal(){
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }catch{}
 }
 
 function loadLocal(){
-  const raw = localStorage.getItem(STORAGE_KEY);
-  if(!raw) return null;
   try{
-    const parsed = JSON.parse(raw);
-    return migrateState(parsed);
-  }catch{ return null; }
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return false;
+    const s = JSON.parse(raw);
+    if (!s || typeof s !== 'object') return false;
+    state = { ...state, ...s, v: 2 };
+    return true;
+  }catch{ return false; }
 }
 
-function migrateState(s){
-  // Basic guardrails; merge with defaults
-  const d = defaultState();
-  if(!s || typeof s !== 'object') return d;
-  const merged = structuredClone(d);
-  // Shallow-ish merge for known fields
-  for(const k of ['v','selectedDrinkId','phase','beans']) if(k in s) merged[k]=s[k];
-  if(s.timer) merged.timer = { ...merged.timer, ...s.timer };
-  if(s.stats) merged.stats = { ...merged.stats, ...s.stats };
-  if(s.prefs) merged.prefs = { ...merged.prefs, ...s.prefs };
-  if(s.badges && typeof s.badges==='object') merged.badges = { ...s.badges };
-  // Normalize
-  if(!DRINKS.some(dk => dk.id === merged.selectedDrinkId)) merged.selectedDrinkId = d.selectedDrinkId;
-  if(!['idle','focus','break'].includes(merged.phase)) merged.phase = 'idle';
-  merged.beans = Number.isFinite(merged.beans) ? merged.beans : 0;
-  merged.timer.remainingMs = Number.isFinite(merged.timer.remainingMs) ? merged.timer.remainingMs : 0;
-  merged.timer.durationMs = Number.isFinite(merged.timer.durationMs) ? merged.timer.durationMs : 0;
-  merged.timer.running = !!merged.timer.running;
-  // Day rollover
-  rollTodayIfNeeded(merged);
-  return merged;
-}
-
-function rollTodayIfNeeded(s){
-  const t = todayKey();
-  if(s.stats.todayDate !== t){
-    s.stats.todayDate = t;
-    s.stats.todayFocusCount = 0;
-    s.stats.todayFocusedMinutes = 0;
-  }
-}
-
-function encodePermalinkState(s){
+function encodeShareState(){
+  // Minimal: recipe + progress + prefs. Timer state is intentionally excluded.
   const minimal = {
-    v: s.v,
-    selectedDrinkId: s.selectedDrinkId,
-    beans: s.beans,
-    badges: s.badges,
-    stats: {
-      streakDays: s.stats.streakDays,
-      lastStreakDate: s.stats.lastStreakDate,
-      totalFocusCompleted: s.stats.totalFocusCompleted,
-      lastBrewAt: s.stats.lastBrewAt
-    },
-    prefs: s.prefs
+    v: 2,
+    recipeId: state.recipeId,
+    beans: state.beans,
+    streak: state.streak,
+    todayFocusCompleted: state.todayFocusCompleted,
+    totalFocusCompleted: state.totalFocusCompleted,
+    lastDayKey: state.lastDayKey,
+    prefWake: state.prefWake,
+    prefSound: state.prefSound,
+    prefChime: state.prefChime,
+    prefVibe: state.prefVibe,
   };
-  return base64urlEncode(JSON.stringify(minimal));
+  return '#c=' + base64UrlEncode(JSON.stringify(minimal));
 }
 
 function tryLoadFromHash(){
-  const h = location.hash?.slice(1);
-  if(!h) return null;
+  const h = location.hash || '';
+  const m = h.match(/#c=([A-Za-z0-9_-]+)/);
+  if (!m) return false;
   try{
-    const raw = base64urlDecode(h);
-    const parsed = JSON.parse(raw);
-    const merged = migrateState({ ...defaultState(), ...parsed, timer: defaultState().timer, phase: 'idle' });
-    // hash-import never auto-starts timers
-    merged.timer.running = false;
-    merged.timer.startedAt = null;
-    merged.timer.durationMs = 0;
-    merged.timer.remainingMs = 0;
-    merged.phase = 'idle';
-    return merged;
-  }catch{
-    return null;
+    const decoded = base64UrlDecode(m[1]);
+    const parsed = JSON.parse(decoded);
+    if (!parsed || typeof parsed !== 'object') return false;
+    // merge only known fields
+    const allowed = ['recipeId','beans','streak','todayFocusCompleted','totalFocusCompleted','lastDayKey','prefWake','prefSound','prefChime','prefVibe'];
+    for (const k of allowed){
+      if (k in parsed) state[k] = parsed[k];
+    }
+    state.phase = 'idle';
+    state.running = false;
+    state.remainingMs = 0;
+    saveLocal();
+    toast('Loaded from share link');
+    return true;
+  }catch{ return false; }
+}
+
+function ensureToday(){
+  const dk = dayKey();
+  if (!state.lastDayKey){
+    state.lastDayKey = dk;
+    state.todayFocusCompleted = 0;
+    return;
+  }
+  if (state.lastDayKey === dk) return;
+
+  // New day. Update streak if yesterday had at least 1 focus.
+  const prev = state.lastDayKey;
+  const prevHadFocus = (state.todayFocusCompleted || 0) > 0;
+
+  const prevDate = new Date(prev + 'T00:00:00');
+  const next = new Date(prevDate.getTime() + 86400000);
+  const expected = dayKey(next);
+
+  if (dk === expected){
+    // consecutive day
+    state.streak = prevHadFocus ? (state.streak + 1) : 0;
+  } else {
+    // gap
+    state.streak = prevHadFocus ? 1 : 0;
+  }
+
+  state.lastDayKey = dk;
+  state.todayFocusCompleted = 0;
+}
+
+function currentRecipe(){
+  return RECIPES.find(r => r.id === state.recipeId) || RECIPES[1];
+}
+
+function renderRecipes(){
+  ui.recipes.innerHTML = '';
+  for (const r of RECIPES){
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'recipe';
+    b.setAttribute('aria-pressed', String(r.id === state.recipeId));
+    b.innerHTML = `
+      <div class="name">${escapeHtml(r.name)}</div>
+      <div class="chips">
+        <span class="chip">focus ${r.focusMin}m</span>
+        <span class="chip">break ${r.breakMin}m</span>
+        <span class="chip">+${r.beans} beans</span>
+      </div>
+    `;
+    b.addEventListener('click', () => {
+      state.recipeId = r.id;
+      if (state.phase === 'idle') syncRecipeTargets();
+      renderAll();
+      saveLocal();
+    });
+    ui.recipes.appendChild(b);
   }
 }
 
-function $(id){ return document.getElementById(id); }
+function renderStats(){
+  ui.beans.textContent = String(state.beans|0);
+  ui.streak.textContent = String(state.streak|0);
+  ui.today.textContent = String(state.todayFocusCompleted|0);
 
-function selectedDrink(){
-  return DRINKS.find(d => d.id === state.selectedDrinkId) ?? DRINKS[0];
+  ui.badges.innerHTML = '';
+  for (const b of BADGES){
+    const on = !!b.rule(state);
+    const elb = document.createElement('div');
+    elb.className = 'badge' + (on ? ' on' : '');
+    elb.textContent = b.label;
+    ui.badges.appendChild(elb);
+  }
 }
 
-function setSelectedDrink(id){
-  if(!DRINKS.some(d => d.id === id)) return;
-  state.selectedDrinkId = id;
-  saveLocal();
-  render();
+function syncRecipeTargets(){
+  const r = currentRecipe();
+  state.focusTargetMs = r.focusMin * 60 * 1000;
+  state.breakTargetMs = r.breakMin * 60 * 1000;
+  if (state.phase === 'idle') state.remainingMs = state.focusTargetMs;
 }
 
-function setPhase(p){
-  state.phase = p;
-  saveLocal();
-  render();
+function renderTimer(){
+  const r = currentRecipe();
+  ui.nowTitle.textContent = r.name;
+  ui.nowMeta.textContent = `Focus ${r.focusMin}m · Break ${r.breakMin}m · +${r.beans} beans per focus`;
+
+  ui.phasePill.textContent = state.phase;
+
+  ui.tglWake.checked = !!state.prefWake;
+  ui.tglSound.checked = !!state.prefSound;
+  ui.tglChime.checked = !!state.prefChime;
+  ui.tglVibe.checked = !!state.prefVibe;
+
+  const ms = state.remainingMs || 0;
+  ui.timeText.textContent = fmtTime(ms);
+  ui.timeSub.textContent = state.phase === 'focus' ? 'focus' : (state.phase === 'break' ? 'break' : 'ready');
+
+  // ring
+  const C = 2 * Math.PI * 44;
+  let denom = state.phase === 'break' ? state.breakTargetMs : state.focusTargetMs;
+  denom = Math.max(1000, denom|0);
+  const frac = 1 - clamp(ms / denom, 0, 1);
+  const off = C * (1 - frac);
+  ui.ringFg.style.strokeDasharray = String(C);
+  ui.ringFg.style.strokeDashoffset = String(off);
+
+  // buttons
+  ui.btnStart.disabled = state.running;
+  ui.btnPause.disabled = !state.running;
+  ui.btnSkip.disabled = !state.running;
+  ui.btnStop.disabled = !state.running && state.phase === 'idle';
 }
 
-function startPhase(p){
-  const drink = selectedDrink();
-  const minutes = p === 'focus' ? drink.focusMin : drink.breakMin;
-  const durationMs = minutes * 60 * 1000;
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
 
-  state.phase = p;
-  state.timer.running = true;
-  state.timer.startedAt = Date.now();
-  state.timer.durationMs = durationMs;
-  state.timer.remainingMs = durationMs;
+// --- Timer engine ---
+let rafId = null;
+
+function startPhase(phase){
+  ensureToday();
+  state.phase = phase;
+  state.running = true;
+  state.lastTick = performance.now();
+  state.remainingMs = phase === 'break' ? state.breakTargetMs : state.focusTargetMs;
   saveLocal();
+  tickLoop();
+  renderAll();
+}
 
-  tick(true);
-  startInterval();
-  maybeRequestWakeLock();
-  render();
+function stopTimer(toIdle=true){
+  state.running = false;
+  if (toIdle){
+    state.phase = 'idle';
+    syncRecipeTargets();
+  }
+  saveLocal();
+  renderAll();
 }
 
 function pauseTimer(){
-  if(!state.timer.running) return;
-  // freeze remainingMs
-  state.timer.remainingMs = computeRemainingMs();
-  state.timer.running = false;
-  state.timer.startedAt = null;
+  state.running = false;
   saveLocal();
-  stopInterval();
-  render();
+  renderAll();
 }
 
 function resumeTimer(){
-  if(state.timer.running) return;
-  if(state.phase === 'idle') return;
-  state.timer.running = true;
-  state.timer.startedAt = Date.now();
+  state.running = true;
+  state.lastTick = performance.now();
   saveLocal();
-  startInterval();
-  maybeRequestWakeLock();
-  render();
-}
-
-function stopTimer(){
-  state.phase = 'idle';
-  state.timer.running = false;
-  state.timer.startedAt = null;
-  state.timer.durationMs = 0;
-  state.timer.remainingMs = 0;
-  saveLocal();
-  stopInterval();
-  render();
+  tickLoop();
+  renderAll();
 }
 
 function skipPhase(){
-  if(state.phase === 'focus'){
-    completeFocus();
-  }else if(state.phase === 'break'){
-    // end break without reward
-    startPhase('focus');
+  if (state.phase === 'focus'){
+    finishFocusPhase();
+  } else if (state.phase === 'break'){
+    finishBreakPhase();
   }
 }
 
-function startInterval(){
-  stopInterval();
-  intervalId = setInterval(() => tick(false), 250);
-}
+function finishFocusPhase(){
+  // Award beans and progress.
+  const r = currentRecipe();
+  state.beans += r.beans;
+  state.todayFocusCompleted += 1;
+  state.totalFocusCompleted += 1;
 
-function stopInterval(){
-  if(intervalId){
-    clearInterval(intervalId);
-    intervalId = null;
-  }
-}
+  // Update streak base: streak counts consecutive days; ensureToday() handles day transitions.
+  if (state.streak === 0) state.streak = 1;
 
-function computeRemainingMs(){
-  if(!state.timer.running || !state.timer.startedAt) return state.timer.remainingMs;
-  const elapsed = Date.now() - state.timer.startedAt;
-  return clamp(state.timer.remainingMs - elapsed, 0, state.timer.remainingMs);
-}
+  if (state.prefChime) playChime('up');
+  if (state.prefVibe) tryVibrate([30,40,30]);
 
-function tick(forceRender){
-  if(state.timer.running){
-    const remaining = computeRemainingMs();
-    // When running, we keep remainingMs as the *original* remaining at resume.
-    // So update only UI; on pause/finish we rewrite remainingMs.
-    updateTimerUI(remaining);
-    if(remaining <= 0){
-      onTimerFinished();
-      return;
-    }
-  }else{
-    updateTimerUI(state.timer.remainingMs);
-  }
-  if(forceRender) render();
-}
-
-function onTimerFinished(){
-  // snap
-  state.timer.running = false;
-  state.timer.startedAt = null;
-  state.timer.remainingMs = 0;
-  saveLocal();
-  stopInterval();
-
-  if(state.phase === 'focus'){
-    completeFocus();
-  } else if(state.phase === 'break'){
-    startPhase('focus');
-  }
-}
-
-function completeFocus(){
-  const drink = selectedDrink();
-  const focusedMinutes = drink.focusMin;
-
-  // day roll
-  rollTodayIfNeeded(state);
-  state.stats.todayFocusCount += 1;
-  state.stats.todayFocusedMinutes += focusedMinutes;
-
-  state.stats.totalFocusCompleted += 1;
-  state.beans += drink.beansPerFocus;
-  state.stats.lastBrewAt = new Date().toISOString();
-
-  // streak
-  const today = todayKey();
-  if(state.stats.lastStreakDate === null){
-    state.stats.streakDays = 1;
-    state.stats.lastStreakDate = today;
-  }else if(state.stats.lastStreakDate === today){
-    // already counted today
-  }else{
-    const last = new Date(state.stats.lastStreakDate + 'T00:00:00');
-    const now = new Date(today + 'T00:00:00');
-    const days = Math.round((now - last) / (24*60*60*1000));
-    if(days === 1) state.stats.streakDays += 1;
-    else state.stats.streakDays = 1;
-    state.stats.lastStreakDate = today;
-  }
-
-  unlockBadges();
-  saveLocal();
-
-  // Small haptic feedback if available
-  if('vibrate' in navigator){
-    try{ navigator.vibrate([80, 40, 80]); }catch{}
-  }
-
-  // Simple auditory cue
-  if(state.prefs.ambientWanted) {
-    // quick chime on top of noise
-    chime();
-  }
-
+  // Immediately go to break.
   startPhase('break');
 }
 
-function unlockBadges(){
-  for(const b of BADGES){
-    if(b.rule(state)) state.badges[b.id] = true;
-  }
+function finishBreakPhase(){
+  if (state.prefChime) playChime('down');
+  if (state.prefVibe) tryVibrate(20);
+
+  // Back to idle.
+  state.running = false;
+  state.phase = 'idle';
+  syncRecipeTargets();
+  saveLocal();
+  renderAll();
 }
 
-function updateTimerUI(remainingMs){
-  $('timeLeft').textContent = msToClock(remainingMs);
-  const duration = state.timer.durationMs || 1;
-  const elapsed = clamp(duration - remainingMs, 0, duration);
-  const pct = (elapsed / duration) * 100;
-  $('progressBar').style.width = `${pct}%`;
-}
+function tickLoop(){
+  cancelAnimationFrame(rafId);
+  if (!state.running) return;
 
-function render(){
-  rollTodayIfNeeded(state);
-  renderDrinkGrid();
+  const now = performance.now();
+  const dt = now - (state.lastTick || now);
+  state.lastTick = now;
+  state.remainingMs = Math.max(0, (state.remainingMs || 0) - dt);
 
-  $('beans').textContent = String(state.beans);
-  $('streak').textContent = String(state.stats.streakDays);
-  $('todayFocus').textContent = String(state.stats.todayFocusCount);
-  $('todayMinutes').textContent = String(state.stats.todayFocusedMinutes);
-  $('lastBrew').textContent = state.stats.lastBrewAt ? new Date(state.stats.lastBrewAt).toLocaleString() : '—';
+  // render at most 30fps-ish
+  renderTimer();
 
-  renderBadges();
-
-  $('toggleWake').checked = !!state.prefs.wakeLockWanted;
-  $('toggleSound').checked = !!state.prefs.ambientWanted;
-
-  const drink = selectedDrink();
-  $('drinkLabel').textContent = `${drink.emoji} ${drink.name} • ${drink.focusMin}/${drink.breakMin}`;
-
-  if(state.phase === 'idle'){
-    $('phaseLabel').textContent = 'Ready';
-    $('microcopy').textContent = 'Pick a drink, then press Start.';
-  } else if(state.phase === 'focus'){
-    $('phaseLabel').textContent = 'Focus';
-    $('microcopy').textContent = 'Stay with one task. When the timer ends, you earn beans.';
-  } else {
-    $('phaseLabel').textContent = 'Break';
-    $('microcopy').textContent = 'Hydrate. Stand up. Let your brain cool down.';
+  if (state.remainingMs <= 0){
+    if (state.phase === 'focus') finishFocusPhase();
+    else if (state.phase === 'break') finishBreakPhase();
+    return;
   }
 
-  // Buttons
-  $('btnStart').disabled = state.timer.running || state.phase !== 'idle';
-  $('btnPause').disabled = state.phase === 'idle';
-  $('btnPause').textContent = state.timer.running ? 'Pause' : 'Resume';
-  $('btnSkip').disabled = state.phase === 'idle';
-  $('btnStop').disabled = state.phase === 'idle';
-
-  // Update timer display on render
-  tick(false);
+  rafId = requestAnimationFrame(tickLoop);
 }
 
-function renderDrinkGrid(){
-  const grid = $('drinkGrid');
-  grid.innerHTML = '';
-
-  for(const d of DRINKS){
-    const selected = d.id === state.selectedDrinkId;
-    const el = document.createElement('button');
-    el.type = 'button';
-    el.className = 'drink' + (selected ? ' selected' : '');
-    el.setAttribute('role','listitem');
-    el.setAttribute('aria-pressed', selected ? 'true' : 'false');
-    el.innerHTML = `
-      <div class="drinkMain">
-        <div class="name">${d.name}</div>
-        <div class="meta">${d.note}</div>
-        <div class="chips" aria-label="Drink recipe">
-          <span class="chip">${d.focusMin} min focus</span>
-          <span class="chip">${d.breakMin} min break</span>
-          <span class="chip good">+${d.beansPerFocus} beans</span>
-        </div>
-      </div>
-      <div class="emoji" aria-hidden="true">${d.emoji}</div>
-    `;
-    el.addEventListener('click', () => setSelectedDrink(d.id));
-    grid.appendChild(el);
+// --- Wake lock ---
+async function setWakeLock(enabled){
+  state.prefWake = !!enabled;
+  saveLocal();
+  if (!('wakeLock' in navigator)){
+    toast('Wake Lock not supported');
+    return;
   }
-}
-
-function renderBadges(){
-  const wrap = $('badges');
-  wrap.innerHTML = '';
-  for(const b of BADGES){
-    const el = document.createElement('div');
-    const unlocked = !!state.badges[b.id];
-    el.className = 'badge' + (unlocked ? ' unlocked' : '');
-    el.textContent = unlocked ? `✓ ${b.name}` : b.name;
-    wrap.appendChild(el);
-  }
-}
-
-async function maybeRequestWakeLock(){
-  if(!state.prefs.wakeLockWanted) return;
-  if(!('wakeLock' in navigator)) return;
-  if(document.visibilityState !== 'visible') return;
 
   try{
-    if(wakeLockSentinel) return; // already locked
-    wakeLockSentinel = await navigator.wakeLock.request('screen');
-    wakeLockSentinel.addEventListener('release', () => {
-      wakeLockSentinel = null;
-    });
-  }catch{
-    wakeLockSentinel = null;
+    if (enabled){
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => {
+        wakeLock = null;
+      });
+      toast('Wake Lock enabled');
+    } else {
+      if (wakeLock){
+        await wakeLock.release();
+        wakeLock = null;
+      }
+      toast('Wake Lock disabled');
+    }
+  } catch {
+    toast('Wake Lock blocked (needs user gesture)');
   }
 }
 
-async function releaseWakeLock(){
-  if(wakeLockSentinel){
-    try{ await wakeLockSentinel.release(); }catch{}
-    wakeLockSentinel = null;
+document.addEventListener('visibilitychange', async () => {
+  // Reacquire lock when returning.
+  if (document.visibilityState === 'visible' && state.prefWake){
+    try{
+      if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen');
+    } catch {}
   }
-}
+});
 
+// --- Audio ---
 function ensureAudio(){
-  if(audioCtx) return;
-  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audio) return audio;
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
 
-  // Pink-ish noise via filtered white noise
-  const bufferSize = 2 * audioCtx.sampleRate;
-  const noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+  // Pink-ish noise (simple filter)
+  const bufferSize = 2 * ctx.sampleRate;
+  const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
   const output = noiseBuffer.getChannelData(0);
-  for(let i=0;i<bufferSize;i++) output[i] = Math.random()*2-1;
-
-  const src = audioCtx.createBufferSource();
+  for (let i=0;i<bufferSize;i++) output[i] = Math.random()*2-1;
+  const src = ctx.createBufferSource();
   src.buffer = noiseBuffer;
   src.loop = true;
 
-  const filter = audioCtx.createBiquadFilter();
+  const filter = ctx.createBiquadFilter();
   filter.type = 'lowpass';
-  filter.frequency.value = 650;
-  filter.Q.value = 0.6;
+  filter.frequency.value = 750;
 
-  noiseGain = audioCtx.createGain();
-  noiseGain.gain.value = 0.0;
+  const gain = ctx.createGain();
+  gain.gain.value = 0.0;
 
   src.connect(filter);
-  filter.connect(noiseGain);
-  noiseGain.connect(audioCtx.destination);
+  filter.connect(gain);
+  gain.connect(ctx.destination);
   src.start();
 
-  noiseNode = { src, filter };
+  audio = { ctx, src, filter, gain };
+  return audio;
 }
 
-function setAmbient(on){
-  state.prefs.ambientWanted = !!on;
+async function setAmbient(on){
+  state.prefSound = !!on;
   saveLocal();
 
-  if(on){
-    ensureAudio();
-    audioCtx.resume?.();
-    // Fade in
-    noiseGain.gain.cancelScheduledValues(audioCtx.currentTime);
-    noiseGain.gain.setValueAtTime(noiseGain.gain.value, audioCtx.currentTime);
-    noiseGain.gain.linearRampToValueAtTime(0.06, audioCtx.currentTime + 0.35);
-  } else {
-    if(noiseGain && audioCtx){
-      noiseGain.gain.cancelScheduledValues(audioCtx.currentTime);
-      noiseGain.gain.setValueAtTime(noiseGain.gain.value, audioCtx.currentTime);
-      noiseGain.gain.linearRampToValueAtTime(0.0, audioCtx.currentTime + 0.25);
-    }
+  try{
+    const a = ensureAudio();
+    await a.ctx.resume();
+    a.gain.gain.setTargetAtTime(on ? 0.08 : 0.0, a.ctx.currentTime, 0.05);
+    toast(on ? 'Ambient on' : 'Ambient off');
+  } catch {
+    toast('Audio blocked until user interaction');
   }
 }
 
-function chime(){
-  if(!audioCtx) return;
-  const o = audioCtx.createOscillator();
-  const g = audioCtx.createGain();
-  o.type = 'sine';
-  o.frequency.value = 880;
-  g.gain.value = 0.0001;
-  o.connect(g); g.connect(audioCtx.destination);
-  const t = audioCtx.currentTime;
-  g.gain.exponentialRampToValueAtTime(0.08, t + 0.02);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
-  o.start(t); o.stop(t + 0.27);
+function playChime(direction){
+  try{
+    const a = ensureAudio();
+    const ctx = a.ctx;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+
+    const base = direction === 'up' ? 660 : 520;
+    o.type = 'sine';
+    o.frequency.setValueAtTime(base, ctx.currentTime);
+    o.frequency.exponentialRampToValueAtTime(base*1.25, ctx.currentTime + 0.12);
+
+    g.gain.setValueAtTime(0.0001, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.12, ctx.currentTime + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.22);
+
+    o.connect(g);
+    g.connect(ctx.destination);
+    o.start();
+    o.stop(ctx.currentTime + 0.24);
+  } catch {}
 }
 
-function openExportDialog(){
-  const txt = JSON.stringify(state, null, 2);
-  $('exportText').value = txt;
-  $('exportDialog').showModal();
+function tryVibrate(pattern){
+  try{ if ('vibrate' in navigator) navigator.vibrate(pattern); }catch{}
 }
 
-function openImportDialog(){
-  $('importText').value = '';
-  $('importDialog').showModal();
+// --- Share/export/import ---
+function openDialog(dlg){
+  try{ dlg.showModal(); }catch{ dlg.setAttribute('open',''); }
 }
 
-async function copyText(text){
+async function copyToClipboard(text){
   try{
     await navigator.clipboard.writeText(text);
-    return true;
-  }catch{
-    // fallback
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    document.body.appendChild(ta);
-    ta.select();
-    try{ document.execCommand('copy'); }catch{}
-    ta.remove();
-    return true;
+    toast('Copied');
+  } catch {
+    toast('Copy blocked');
   }
 }
 
-async function sharePermalink(){
-  const payload = encodePermalinkState(state);
-  const url = `${location.origin}${location.pathname}#${payload}`;
-
-  // Prefer Web Share when available
-  if(navigator.share){
-    try{
-      await navigator.share({ title: 'Focus Café', text: 'My Focus Café state', url });
-      return;
-    }catch{}
-  }
-
-  await copyText(url);
-  $('btnShare').textContent = 'Copied!';
-  setTimeout(() => $('btnShare').textContent = 'Share', 900);
+function exportStateJson(){
+  return JSON.stringify({ ...state, exportedAt: new Date().toISOString() }, null, 2);
 }
 
-function resetAll(){
-  state = defaultState();
-  saveLocal();
-  stopTimer();
-  setAmbient(false);
-  releaseWakeLock();
-  // clear URL hash
-  history.replaceState(null, '', location.pathname + location.search);
-  render();
+function downloadText(filename, text){
+  const blob = new Blob([text], { type:'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(a.href);
 }
 
-function closeMenuIfOpen(){
-  const menu = document.querySelector('.menu');
-  if(menu && menu.open) menu.open = false;
+function doReset(){
+  if (!confirm('Reset Focus Café on this device?')) return;
+  localStorage.removeItem(STORAGE_KEY);
+  location.hash = '';
+  audio?.ctx?.close?.();
+  audio = null;
+  wakeLock?.release?.();
+  wakeLock = null;
+  state = {
+    ...state,
+    recipeId: 'latte',
+    phase: 'idle',
+    running:false,
+    remainingMs:0,
+    beans:0,
+    streak:0,
+    lastDayKey: null,
+    todayFocusCompleted:0,
+    totalFocusCompleted:0,
+    prefWake:false,
+    prefSound:false,
+    prefChime:true,
+    prefVibe:true,
+  };
+  ensureToday();
+  syncRecipeTargets();
+  renderAll();
+  toast('Reset');
 }
 
-function bindUI(){
-  $('btnStart').addEventListener('click', () => startPhase('focus'));
-  $('btnPause').addEventListener('click', () => {
-    if(state.timer.running) pauseTimer();
-    else resumeTimer();
-  });
-  $('btnSkip').addEventListener('click', skipPhase);
-  $('btnStop').addEventListener('click', stopTimer);
+// --- events ---
+ui.btnStart.addEventListener('click', async () => {
+  // Ensure audio can start from user gesture if enabled.
+  if (ui.tglSound.checked) await setAmbient(true);
 
-  $('toggleWake').addEventListener('change', async (ev) => {
-    state.prefs.wakeLockWanted = ev.target.checked;
+  if (state.phase === 'idle') startPhase('focus');
+  else if (!state.running) resumeTimer();
+});
+
+ui.btnPause.addEventListener('click', () => pauseTimer());
+ui.btnSkip.addEventListener('click', () => skipPhase());
+ui.btnStop.addEventListener('click', () => stopTimer(true));
+
+ui.tglWake.addEventListener('change', (e) => setWakeLock(e.target.checked));
+ui.tglSound.addEventListener('change', (e) => setAmbient(e.target.checked));
+ui.tglChime.addEventListener('change', (e) => { state.prefChime = e.target.checked; saveLocal(); });
+ui.tglVibe.addEventListener('change', (e) => { state.prefVibe = e.target.checked; saveLocal(); });
+
+ui.btnShare.addEventListener('click', async () => {
+  const url = location.origin + location.pathname + encodeShareState();
+  ui.shareUrl.value = url;
+  openDialog(ui.dlgShare);
+  try{
+    if (navigator.share) await navigator.share({ title:'Focus Café', text:'My Focus Café setup', url });
+  } catch {}
+});
+ui.btnCopyShare.addEventListener('click', () => copyToClipboard(ui.shareUrl.value));
+
+ui.btnExport.addEventListener('click', () => {
+  ui.exportJson.value = exportStateJson();
+  openDialog(ui.dlgExport);
+});
+ui.btnCopyExport.addEventListener('click', () => copyToClipboard(ui.exportJson.value));
+ui.btnDownloadExport.addEventListener('click', () => downloadText('focus-cafe-export.json', ui.exportJson.value));
+
+ui.btnImport.addEventListener('click', () => { ui.importJson.value = ''; openDialog(ui.dlgImport); });
+ui.btnDoImport.addEventListener('click', () => {
+  try{
+    const parsed = JSON.parse(ui.importJson.value);
+    if (!parsed || typeof parsed !== 'object') throw new Error('bad');
+
+    // Replace only known keys.
+    const keys = Object.keys(state);
+    for (const k of keys){
+      if (k in parsed) state[k] = parsed[k];
+    }
+    state.phase = 'idle';
+    state.running = false;
+    state.remainingMs = 0;
+
+    ensureToday();
+    syncRecipeTargets();
     saveLocal();
-    if(state.prefs.wakeLockWanted) await maybeRequestWakeLock();
-    else await releaseWakeLock();
-  });
-
-  $('toggleSound').addEventListener('change', (ev) => {
-    setAmbient(ev.target.checked);
-  });
-
-  $('btnShare').addEventListener('click', sharePermalink);
-  $('btnExport').addEventListener('click', () => { closeMenuIfOpen(); openExportDialog(); });
-  $('btnImport').addEventListener('click', () => { closeMenuIfOpen(); openImportDialog(); });
-  $('btnReset').addEventListener('click', () => {
-    closeMenuIfOpen();
-    if(confirm('Reset Focus Café? This clears local data.')) resetAll();
-  });
-
-  $('btnCopyExport').addEventListener('click', async () => {
-    await copyText($('exportText').value);
-    $('btnCopyExport').textContent = 'Copied';
-    setTimeout(() => $('btnCopyExport').textContent = 'Copy', 900);
-  });
-
-  $('btnImportApply').addEventListener('click', (ev) => {
-    ev.preventDefault();
-    const raw = $('importText').value.trim();
-    try{
-      const parsed = JSON.parse(raw);
-      state = migrateState(parsed);
-      // importing never keeps a running timer
-      stopInterval();
-      state.phase = 'idle';
-      state.timer.running = false;
-      state.timer.startedAt = null;
-      state.timer.durationMs = 0;
-      state.timer.remainingMs = 0;
-      saveLocal();
-      $('importDialog').close();
-      render();
-    }catch{
-      alert('That JSON could not be parsed.');
-    }
-  });
-
-  document.addEventListener('visibilitychange', async () => {
-    if(document.visibilityState === 'visible'){
-      await maybeRequestWakeLock();
-    } else {
-      // allow the system to release; also proactively release
-      await releaseWakeLock();
-    }
-  });
-}
-
-function bootstrap(){
-  const fromHash = tryLoadFromHash();
-  const fromLocal = loadLocal();
-  state = fromHash ?? fromLocal ?? defaultState();
-
-  // Hash import should persist locally (so share links can "seed" someone)
-  saveLocal();
-
-  unlockBadges();
-  bindUI();
-  render();
-
-  // If ambient pref was on, restore but keep quiet until user interaction (browser policies)
-  if(state.prefs.ambientWanted){
-    // will start when user toggles or presses start; keep UI checked
+    renderAll();
+    ui.dlgImport.close();
+    toast('Imported');
+  } catch {
+    toast('Invalid JSON');
   }
-}
+});
 
-bootstrap();
+ui.btnReset.addEventListener('click', doReset);
+
+window.addEventListener('hashchange', () => {
+  if (tryLoadFromHash()) renderAll();
+});
+
+// --- init ---
+(function init(){
+  tryLoadFromHash();
+  loadLocal();
+  ensureToday();
+  syncRecipeTargets();
+  renderAll();
+})();
+
+function renderAll(){
+  renderRecipes();
+  renderTimer();
+  renderStats();
+}
