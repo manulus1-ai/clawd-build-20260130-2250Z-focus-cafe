@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0b0f1a" />
+  <title>Focus Café</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">☕</div>
+      <div>
+        <div class="title">Focus Café</div>
+        <div class="subtitle">Brew focus sessions. Collect beans. Share your café.</div>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button id="btnShare" class="btn secondary" title="Copy a permalink with your current state">Share</button>
+      <button id="btnExport" class="btn secondary">Export JSON</button>
+      <button id="btnImport" class="btn secondary">Import JSON</button>
+      <button id="btnReset" class="btn danger" title="Reset local state">Reset</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="panel">
+      <h2>Your drinks</h2>
+      <p class="hint">Pick a drink to set a focus + break recipe. Each completed focus earns beans.</p>
+
+      <div class="drinks" id="drinkGrid" role="list"></div>
+
+      <div class="split">
+        <div class="card stat">
+          <div class="statLabel">Beans</div>
+          <div id="beans" class="statValue">0</div>
+          <div class="statHint">Use beans to unlock badges (purely cosmetic).</div>
+        </div>
+        <div class="card stat">
+          <div class="statLabel">Streak</div>
+          <div id="streak" class="statValue">0</div>
+          <div class="statHint">Days with ≥1 focus brewed.</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Badges</h3>
+        <div id="badges" class="badges"></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Now brewing</h2>
+      <div class="card timerCard">
+        <div class="timerTop">
+          <div>
+            <div id="phaseLabel" class="phase">Ready</div>
+            <div id="drinkLabel" class="drinkName">—</div>
+          </div>
+          <div class="toggles">
+            <label class="toggle">
+              <input id="toggleWake" type="checkbox" />
+              <span>Keep screen on</span>
+            </label>
+            <label class="toggle">
+              <input id="toggleSound" type="checkbox" />
+              <span>Ambient sound</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="timer">
+          <div id="timeLeft" class="time">00:00</div>
+          <div id="progress" class="progress" aria-hidden="true">
+            <div id="progressBar" class="bar"></div>
+          </div>
+          <div id="microcopy" class="microcopy">Pick a drink, then press Start.</div>
+        </div>
+
+        <div class="timerActions">
+          <button id="btnStart" class="btn primary">Start</button>
+          <button id="btnPause" class="btn secondary" disabled>Pause</button>
+          <button id="btnSkip" class="btn secondary" disabled>Skip</button>
+          <button id="btnStop" class="btn danger" disabled>Stop</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Today</h3>
+        <div class="todayRow">
+          <div>
+            <div class="statLabel">Focus brewed</div>
+            <div id="todayFocus" class="statValue small">0</div>
+          </div>
+          <div>
+            <div class="statLabel">Minutes focused</div>
+            <div id="todayMinutes" class="statValue small">0</div>
+          </div>
+          <div>
+            <div class="statLabel">Last brew</div>
+            <div id="lastBrew" class="statValue small">—</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Tips</h3>
+        <ul class="tips">
+          <li>On mobile, enable <b>Keep screen on</b> so your timer stays visible while cooking/cleaning/reading.</li>
+          <li><b>Share</b> copies a permalink that encodes your current café state (beans, streak, badges, selected drink).</li>
+          <li><b>Export/Import</b> uses JSON (good for backups or moving devices).</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="importDialog">
+    <form method="dialog" class="dialog">
+      <h3>Import state (JSON)</h3>
+      <p class="hint">Paste JSON exported from Focus Café. This replaces your current local state.</p>
+      <textarea id="importText" rows="10" spellcheck="false"></textarea>
+      <div class="dialogActions">
+        <button value="cancel" class="btn secondary">Cancel</button>
+        <button id="btnImportApply" value="apply" class="btn primary">Import</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="exportDialog">
+    <form method="dialog" class="dialog">
+      <h3>Export state (JSON)</h3>
+      <p class="hint">Copy this JSON. You can re-import it later.</p>
+      <textarea id="exportText" rows="10" spellcheck="false" readonly></textarea>
+      <div class="dialogActions">
+        <button id="btnCopyExport" value="copy" class="btn secondary" type="button">Copy</button>
+        <button value="ok" class="btn primary">Done</button>
+      </div>
+    </form>
+  </dialog>
+
+  <footer class="footer">
+    <div>Built as a tiny, offline-first-ish single-page app. No accounts. Your data stays in your browser.</div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
